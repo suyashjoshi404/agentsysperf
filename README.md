@@ -134,16 +134,23 @@ Counts are derived from what actually reached the store, not from what was
 discovered, so a probe that registered and collected nothing reads as silent.
 Add `-v`/`--verbose` for the INFO-level detail behind each skip.
 
-**LLM replay caching** — record an LLM trajectory once, replay it free
-thereafter (skips the cost/latency/variance, still measures hardware):
+**Terminal-Bench replay** — Run either recording from the repository root.
+Docker executes the commands and tests locally. The replay proxy supplies the
+recorded model responses without live inference.
 
 ```bash
-agentsysperf run -b terminal-bench --tasks task-a,task-b --record /tmp/tb2.jsonl   # live (records turns)
-agentsysperf run -b terminal-bench --tasks task-a,task-b --replay /tmp/tb2.jsonl   # free, deterministic
+tasks=make-mips-interpreter,circuit-fibsqrt,build-pov-ray,overfull-hbox,video-processing,distribution-search,break-filter-js-from-html
+
+agentsysperf run -b terminal-bench --model openai/gpt-oss-120b \
+  --tasks "$tasks" --replay recordings/gpt-oss-120b-7tasks.jsonl
+
+agentsysperf run -b terminal-bench --model openai/qwen3-coder-30b \
+  --tasks "$tasks,path-tracing,compile-compcert" --replay recordings/qwen3-bf16-9tasks.jsonl
 ```
 
-Note: `--replay` requires `--tasks` (explicit task names that match what was recorded).
-Use `-n` only with `--record` for first-time recording from the dataset.
+Replay requires explicit `--tasks` matching the recording. For a new live run,
+use `--record recordings/new-run.jsonl` with `--tasks` or `-n`. The Modal
+recorder defaults to `recordings/qwen.jsonl` and accepts a custom `--fixture`.
 
 ### Quickstart: Populate all demo app tabs (offline, no API key)
 
@@ -196,10 +203,9 @@ The dashboard reads from four different data sources, so each view has its own p
   actions — that is `act`. `retrieve` means semantic retrieval (embeddings,
   vector index); see `benchmarks/six_phase_agent` for a workload that has it.
   Phases with no spans are omitted, so the four shown sum to 100%.
-- **`--replay` is not currently a zero-cost path for Terminal-Bench.** The
-  committed fixture was recorded with a different agent, and `trial_key` hashes
-  the first user message, so every lookup misses and the agent takes no actions.
-  Record your own fixture first (`--record`), then replay it.
+- Replay matches the initial user message by hash. A different agent prompt
+  or task revision can cause a fixture miss.
+
 **Task-sized Terminal-Bench streams** — run the retained replay fixture with
 the default 23-task selection and explicit unpinned worker slots:
 

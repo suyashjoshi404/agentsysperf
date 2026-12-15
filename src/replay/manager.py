@@ -32,6 +32,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Dict, Optional
@@ -131,14 +132,19 @@ class ReplayProxy:
             proc_env["AGENTSYSPERF_UPSTREAM_KEY"] = self.upstream_key
 
         log.info("Starting replay proxy: mode=%s port=%d", self.mode, self.port)
-        self._proc = subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=proc_env,
-        )
-        if not self._wait_healthy():
-            self.stop()
-            raise RuntimeError(
-                f"replay proxy failed health check on port {self.port}"
+        # Per-turn logs can fill an unread PIPE and stall a long recording.
+        # Keep startup diagnostics available without buffering output in memory.
+        with tempfile.TemporaryFile() as logs:
+            self._proc = subprocess.Popen(
+                cmd, stdout=subprocess.DEVNULL, stderr=logs, env=proc_env,
             )
+            if not self._wait_healthy():
+                self.stop()
+                logs.seek(max(0, logs.seek(0, os.SEEK_END) - 500))
+                raise RuntimeError(
+                    f"replay proxy failed health check on port {self.port}: "
+                    f"{logs.read().decode(errors='replace')}"
+                )
         return self
 
     def _wait_healthy(self) -> bool:
@@ -151,10 +157,6 @@ class ReplayProxy:
         url = f"http://{_probe_host}:{self.port}/healthz"
         while time.monotonic() < deadline:
             if self._proc is not None and self._proc.poll() is not None:
-                # Proxy died during startup — surface its stderr.
-                err = (self._proc.stderr.read().decode(errors="replace")
-                       if self._proc.stderr else "")
-                log.error("replay proxy exited during startup: %s", err[-500:])
                 return False
             try:
                 # trust_env=False: never route a localhost health check through

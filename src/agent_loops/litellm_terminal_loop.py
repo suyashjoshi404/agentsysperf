@@ -423,10 +423,14 @@ class LiteLLMTerminalAgentLoop:
                 conversation.append({"role": "assistant", "content": clean})
             else:
                 conversation.append({"role": "assistant", "content": reply_text})
+        else:
+            # Replay indexes turns by assistant messages. A completion can
+            # exhaust its token budget before emitting text or a tool call.
+            conversation.append({"role": "assistant", "content": ""})
 
         if action is None:
             record.error = "No action parsed from model response"
-            if not tool_calls and reply_text:
+            if not tool_calls:
                 conversation.append({
                     "role": "user",
                     "content": (
